@@ -1,0 +1,124 @@
+Global App Architecture (The Foundation)
+The Tech Stack: Next.js (App Router), React Three Fiber (R3F), @react-three/drei, @react-three/postprocessing, GSAP, and Lenis.
+The Layout Structure:
+You will use a Fixed Canvas / Scrolling DOM architecture.
+code
+Tsx
+<main className="relative w-full h-screen overflow-hidden">
+  {/* Z-Index 0: The WebGL Background (Never moves, camera moves instead) */}
+  <div className="absolute inset-0 z-0 pointer-events-none">
+    <Canvas dpr={[1, 1.5]}> {/* DPR clamping is mandatory for performance */}
+      <Scene />
+    </Canvas>
+  </div>
+
+  {/* Z-Index 10: The HTML UI (Lenis scrolls this container) */}
+  <div className="relative z-10 w-full" id="scroll-container">
+    <PageOneDOM />
+    <PageTwoDOM />
+    <PageThreeDOM />
+  </div>
+</main>
+State Management: Use Zustand. You need a global store (e.g., useStore) to share data between the scrolling HTML DOM and the 3D <Canvas> (which sit in different React roots).
+Page 1: The Home Page (The Front Element)
+The Visual Story (What the User Sees)
+The user lands on the site. The background is a massive, dark cinematic cyclorama wall. In the center floats a hyper-realistic, organically shaped glass lens. Directly behind the glass is the massive 3D typography of the brand. As the lens slowly rotates and tracks the user's mouse, the typography beautifully warps, magnifies, and splits into RGB chromatic aberration.
+3D Assets Provided by Designer
+hero-lens.glb: The custom glass mesh.
+smudges_roughness.webp & scratches_normal.webp: 2K imperfection textures.
+studio_lighting.hdr: The custom 360° virtual photo studio.
+cyclorama_wall.glb: A massive curved background wall to catch subtle light.
+The Developer Implementation
+The Lighting: Disable all standard Three.js lights (<ambientLight>, etc.). Instead, use Drei's <Environment>:
+code
+Tsx
+<Environment files="/studio_lighting.hdr" background={false} />
+This applies the designer's perfect studio lighting mathematically to all objects.
+The Text: Because the text must be refracted by the glass, it cannot be HTML.
+code
+Tsx
+{/* Placed at z: -5 (Behind the glass) */}
+<Text font="/fonts/Cinematic-Bold.woff" position={[0, 0, -5]} fontSize={4}>
+  PRODUCTION CO.
+  <meshBasicMaterial color="#ffffff" />
+</Text>
+The Glass Lens (The Hero): Load the designer's model and apply Drei's MeshTransmissionMaterial.
+code
+Tsx
+const { nodes } = useGLTF('/hero-lens.glb')
+const [roughnessMap, normalMap] = useTexture(['/smudges_roughness.webp', '/scratches_normal.webp'])
+
+// Positioned at z: 0 (Between camera and text)
+<mesh geometry={nodes.Lens.geometry} position={[0, 0, 0]}>
+  <MeshTransmissionMaterial 
+    transmission={1} 
+    thickness={2.5} 
+    ior={1.52} // Real glass refraction index
+    chromaticAberration={0.06}
+    roughnessMap={roughnessMap} // Applies the 3D designer's smudges
+    normalMap={normalMap} // Applies the micro-scratches
+    clearcoat={1}
+  />
+</mesh>
+Mouse Interaction: Inside a useFrame hook, access state.pointer (x, y coordinates from -1 to 1). Use THREE.MathUtils.lerp to smoothly rotate the glass mesh a few degrees towards the cursor on every frame.
+The Transition (Home ➡️ Projects)
+The Visual Story
+As the user scrolls down, the massive glass lens flies directly into the camera. The screen briefly optically warps, creating a "rack focus" effect, instantly transporting the user into the dark inner camera body.
+The Developer Implementation
+Scroll Syncing: Use Lenis onScroll to map the scroll progress (0.0 to 1.0) to a Zustand state variable: setScrollProgress(progress).
+Camera Movement: Inside the Canvas useFrame, read the scroll progress. If progress goes from 0.0 to 0.3, animate the camera's Z position from +5 (Home) to -15 (Projects).
+code
+JavaScript
+// Example logic in useFrame
+camera.position.z = THREE.MathUtils.lerp(5, -15, scrollProgress * 3.33)
+The Rack Focus: Use @react-three/postprocessing <DepthOfField>. Animate the focusDistance property based on the scroll velocity. When scrolling fast, drop the focus distance to blur everything, then snap it back to sharp when scrolling stops.
+Page 2: Projects (The Prism Gallery)
+The Visual Story
+The user is now at z: -15 to -40 in the 3D void. Floating around them are sleek, dark metal mounts (designed by your 3D artist). Inside these mounts are frosted glass screens. As the user scrolls deeper into the Z-axis, they pass these screens. Hovering over a screen clears the frost, the mount snaps to the center of the screen, and the high-quality project video plays.
+3D Assets Provided by Designer
+project_mount.glb: The sleek frame holding the video. It has Ambient Occlusion (AO) baked into the texture so it has permanent, high-performance soft shadows.
+ambient_dust.glb: Tiny, abstract floating shards.
+The Developer Implementation
+The Layout: Create an array of project data. Map over them to render the mounts at descending Z-positions: [x: -3, y: 1, z: -20], [x: 3, y: -1, z: -30], etc.
+The Video Material (The "Frosted Glass" trick):
+code
+Tsx
+const videoTexture = useVideoTexture(project.videoUrl)
+
+// Inside the project_mount.glb geometry
+<mesh onPointerOver={handleHover} onPointerOut={handleOut}>
+  <planeGeometry args={[16, 9]} />
+  <meshPhysicalMaterial 
+    map={videoTexture}
+    roughness={isHovered ? 0.0 : 0.5} // 0.5 makes the video underneath look frosted
+    transmission={isHovered ? 0.0 : 0.8}
+  />
+</mesh>
+The Hover Animation (GSAP): When handleHover fires, trigger a GSAP timeline that:
+Animates the specific mount's position to [camera.position.x, camera.position.y, camera.position.z - 5] (pulling it directly in front of the camera).
+Animates the material's roughness to 0 (clearing the frost).
+Plays the video.
+Atmosphere: Use <InstancedMesh> to render 500 copies of the ambient_dust.glb randomly around the scene. Use useFrame to rotate them incredibly slowly.
+Page 3: The About Page (The Light Table)
+The Visual Story
+The user scrolls to the bottom. The 3D camera tilts upwards 90 degrees into a soft, glowing void. A full-screen frosted glass UI slides over the screen. This is a highly legible, beautifully formatted HTML text page. In the background (behind the frosted glass), massive spheres of light (Cinematic Bokeh) slowly drift. Hovering over a team member's name fades their photo into the HTML UI, and the WebGL Bokeh lights smoothly change to match the photo's colors.
+The Developer Implementation
+The Transition: As scroll progress hits 0.8 to 1.0, animate the 3D camera's rotation.x to look straight up (Math.PI / 2).
+The DOM Layer (HTML/CSS): This is purely built in Next.js/React standard DOM.
+code
+Tsx
+<div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+   {/* backdrop-blur is Tailwind's CSS frosted glass */}
+   <div className="w-[80vw] h-[80vh] backdrop-blur-xl bg-white/10 rounded-3xl pointer-events-auto p-12">
+      <h1>About Us</h1>
+      <p onMouseEnter={() => setHoveredPerson('director')}>John Doe - Director</p>
+   </div>
+</div>
+The WebGL Background (Cinematic Bokeh):
+Place 15 simple Three.js Spheres high up on the Y-axis (where the camera is now looking).
+Use <meshBasicMaterial color={targetColor} />. No complex textures needed.
+The Magic Blur: The post-processing <DepthOfField> handles this. Keep the focusDistance very close to the camera, which forces these distant spheres to blow out into massive, soft circles of light (Bokeh).
+Connecting DOM to WebGL (Zustand):
+When standard HTML <p onMouseEnter> fires, it updates the Zustand store: useStore.setState({ activeColor: '#ff5500' }).
+Inside the Canvas component, the spheres subscribe to this state: const color = useStore(state => state.activeColor).
+Use gsap.to(material.color, { r: newR, g: newG, b: newB, duration: 1 }) to smoothly blend the background lights.

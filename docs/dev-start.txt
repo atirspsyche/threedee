@@ -1,0 +1,104 @@
+🛠️ Technical Blueprint: "The Lens System" Home Page (POC)
+To the Developer:
+We are building a Proof of Concept (POC) for a high-end, Awwwards-winning 3D website. The core visual is an abstract, hyper-realistic glass camera lens that floats in the center of the screen, refracting massive cinematic typography behind it. As the user scrolls, the camera physically flies through the glass lens into the next section.
+This POC focuses strictly on Page 1 (The Home Page) and the initial scroll transition.
+1. The Core Concept (What we are building)
+Background: A very dark, sleek, cinematic void (dark grey/black).
+Foreground (The Lens): A thick, abstract piece of 3D glass rotating slowly in the center of the screen. It tracks the user's mouse position slightly.
+Background (The Typography): Massive, bold text (e.g., "PRODUCTION CO.") sits behind the glass.
+The Magic (Refraction): Because the glass is physically simulated, the text behind it is optically warped, magnified, and split into RGB colors (Chromatic Aberration) at the edges.
+The Transition: When the user scrolls down, standard scrolling is hijacked. GSAP pushes the 3D camera forward on the Z-axis, flying directly through the glass object, while the screen blurs heavily (simulating a camera focus pull).
+2. The Tech Stack & "Insane Effects" Libraries
+To achieve the Unseen.co / Igloo.inc level of visual fidelity without writing thousands of lines of raw WebGL math, we will use the Poimandres (pmnd.rs) ecosystem. This is the absolute cutting edge of Web 3D right now.
+Core Libraries:
+Framework: Next.js (App Router) or Vite + React 18.
+3D Engine: three and @react-three/fiber (R3F).
+The "Secret Sauce" Library: @react-three/drei. This is mandatory. We will use its <MeshTransmissionMaterial> to create the photorealistic glass refraction effect instantly.
+The "Insane Effects" Library: @react-three/postprocessing. This handles the cinematic grade. We will use it for heavy DepthOfField (blur), Vignette (darkened edges), Noise (film grain), and ChromaticAberration (RGB split).
+Animation & Scroll: gsap (with ScrollTrigger) and @studio-freight/lenis (for mathematically smooth scrolling).
+3. Open Source / Placeholder Assets (For the POC)
+Since the 3D designer is still working on the custom assets, use these placeholders to build the mechanics immediately.
+The 3D Glass Object: We do not need an external model for the POC. Use Three.js's built-in <TorusKnotGeometry args={[1, 0.3, 128, 64]} />. Its complex, looping curves are perfect for demonstrating heavy light refraction.
+The Lighting (HDRI): Go to Polyhaven.com and download a free "Studio" HDRI (e.g., "Studio Small 08") as a 1K .hdr file. This provides the photorealistic reflections for the glass.
+The Font: Download a bold, thick, open-source font like Inter-Black.woff or Syncopate-Bold.woff. (Thick fonts look much better when refracted through glass).
+4. Technical Implementation Details (Step-by-Step)
+Phase A: Base Layout & Scroll Setup
+Set up a fixed canvas with a scrolling DOM layer on top.
+Initialize Lenis in a global useEffect to hijack standard browser scrolling.
+Set up the DOM structure:
+code
+Tsx
+<main className="relative w-full h-screen bg-[#050505]">
+  {/* 3D Canvas fixed in background */}
+  <div className="absolute inset-0 z-0 pointer-events-none">
+    <Canvas dpr={[1, 1.5]} camera={{ position: [0, 0, 5], fov: 45 }}>
+      <Scene />
+    </Canvas>
+  </div>
+  {/* Scrollable DOM (Height 200vh to allow scrolling) */}
+  <div className="relative z-10 w-full h-[200vh]">
+    {/* Empty space to allow scroll, HTML UI goes here later */}
+  </div>
+</main>
+Phase B: Environment & Typography (Inside <Scene />)
+Lighting: Do not use <ambientLight> or <directionalLight>. Instead, wrap the scene in the downloaded HDRI using Drei's Environment component.
+code
+Tsx
+<Environment files="/studio-small.hdr" background={false} />
+The 3D Text: Use Drei's <Text> component. Place it at z: -3 (behind where the glass will be).
+code
+Tsx
+<Text 
+  font="/fonts/Inter-Black.woff" 
+  position={[0, 0, -3]} 
+  fontSize={3} 
+  letterSpacing={-0.05}
+>
+  PRODUCTION
+  <meshBasicMaterial color="#ffffff" />
+</Text>
+Phase C: The Hero Glass Object (The Core Visual)
+Place the placeholder Torus Knot at z: 0 (between the camera and the text). Apply the transmission material. This is where the magic happens.
+code
+Tsx
+const glassRef = useRef();
+
+<mesh ref={glassRef} position={[0, 0, 0]}>
+  <torusKnotGeometry args={[1.5, 0.5, 128, 64]} />
+  <MeshTransmissionMaterial 
+    backside={false}
+    samples={4} // Quality of refraction (lower for performance if needed)
+    thickness={2.5} // How much it warps the text behind it
+    chromaticAberration={0.1} // The Unseen.co RGB split effect
+    ior={1.5} // Index of refraction (1.5 = glass)
+    roughness={0.05}
+    transmission={1} 
+    clearcoat={1}
+  />
+</mesh>
+Phase D: Post-Processing Pipeline (The "Cinematic" Polish)
+Wrap the end of your <Scene /> in the Post-Processing EffectComposer. This transforms it from a generic 3D scene into a cinematic film frame.
+code
+Tsx
+import { EffectComposer, Noise, Vignette, DepthOfField } from '@react-three/postprocessing'
+
+<EffectComposer disableNormalPass>
+  {/* Adds cinematic film grain */}
+  <Noise opacity={0.05} />
+  {/* Darkens the edges of the screen like a real lens */}
+  <Vignette eskil={false} offset={0.1} darkness={1.1} />
+  {/* Setup for the rack focus transition */}
+  <DepthOfField target={[0, 0, 0]} focalLength={0.5} bokehScale={2} height={700} />
+</EffectComposer>
+Phase E: Interactions & GSAP Scroll Transition
+Mouse Parallax: Inside a useFrame hook, gently rotate the glassRef.current.rotation.y and rotation.x based on the state.pointer coordinates. Use THREE.MathUtils.lerp to make it buttery smooth (no rigid snapping to the mouse).
+The GSAP Scroll Push:
+Tie Lenis's onScroll event to GSAP's ScrollTrigger.
+As the user scrolls down, animate the camera.position.z from 5 to -5.
+Crucially: As the camera pushes forward and intersects the glass object, it will naturally create a massive optical warp.
+Bonus Effect: Use GSAP to simultaneously animate the bokehScale or focalLength of the <DepthOfField> post-processing effect. As the camera flies through the lens, blur the screen heavily, then snap it back to sharp when the scroll completes.
+🚨 Developer Performance Non-Negotiables
+To ensure this runs smoothly on client devices:
+DPR Clamping: You must clamp the Canvas Device Pixel Ratio: <Canvas dpr={[1, 1.5]}>. If an M-series Mac tries to render <MeshTransmissionMaterial> at 3x retina resolution, it will drop to 15 frames per second.
+Geometry Detail: Ensure the TorusKnotGeometry has enough segments (128, 64) so the glass refraction doesn't look jagged, but don't push it into the thousands.
+No Shadows: Do not enable castShadow or receiveShadow. The realism comes purely from the HDRI reflections and the refraction math, keeping the GPU load light.
